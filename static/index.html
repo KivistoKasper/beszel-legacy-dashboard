@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>Server Wallboard</title>
+<style type="text/css">
+html, body { margin: 0; padding: 0; background: #10151d; color: #eef3f8; font-family: Arial, Helvetica, sans-serif; }
+body { padding: 16px; }
+#top { border-bottom: 1px solid #2a3543; padding-bottom: 12px; margin-bottom: 14px; }
+#brand { font-size: 25px; font-weight: bold; letter-spacing: 1px; color: #f5f8fc; }
+#sub { color: #8d9bab; font-size: 12px; margin-top: 5px; }
+#summary { margin-top: 11px; font-size: 15px; color: #c4cfda; }
+.pill { display: inline-block; padding: 5px 10px; margin-right: 7px; border-radius: 12px; background: #202b38; color: #dbe5ef; font-size: 12px; }
+.pill.online { background: #143b2c; color: #7ce0ad; }
+.pill.offline { background: #4a2025; color: #ff9a9f; }
+#updated { float: right; color: #8593a2; font-size: 12px; padding-top: 8px; }
+#message { display: none; padding: 12px; margin-bottom: 12px; background: #42272a; border: 1px solid #744047; color: #ffd5d8; border-radius: 7px; font-size: 14px; }
+#cards { width: 100%; }
+.card { display: inline-block; vertical-align: top; width: 48.8%; margin: 0 0.8% 12px 0; padding: 13px; box-sizing: border-box; background: #19222d; border: 1px solid #2b3847; border-radius: 9px; }
+.cardhead { border-bottom: 1px solid #2b3847; padding-bottom: 9px; margin-bottom: 10px; }
+.hostname { font-size: 21px; font-weight: bold; color: #f3f6fa; }
+.hostmeta { font-size: 12px; color: #8f9eae; margin-top: 4px; }
+.status { float: right; margin-top: 2px; padding: 5px 9px; border-radius: 12px; font-size: 11px; font-weight: bold; letter-spacing: 0.5px; }
+.status.online { background: #153e2e; color: #75e0a9; }
+.status.offline { background: #4b2025; color: #ff9da3; }
+.status.paused { background: #46391d; color: #f4d18a; }
+.status.pending, .status.unknown { background: #303b48; color: #c2ceda; }
+.metric { margin: 8px 0 9px 0; }
+.metricline { font-size: 12px; color: #bdc9d5; margin-bottom: 4px; }
+.metricvalue { float: right; color: #f1f5f9; font-weight: bold; }
+.meter { height: 8px; background: #303c4a; border-radius: 7px; overflow: hidden; }
+.fill { height: 8px; width: 0%; background: #48c58c; border-radius: 7px; }
+.fill.warn { background: #e8b44e; }
+.fill.bad { background: #ec646b; }
+.detailgrid { border-top: 1px solid #2b3847; padding-top: 9px; margin-top: 10px; width: 100%; }
+.detail { display: inline-block; vertical-align: top; width: 32%; margin-right: 1%; box-sizing: border-box; }
+.detail:last-child { margin-right: 0; }
+.detaillabel { color: #8292a3; font-size: 10px; font-weight: bold; letter-spacing: 0.5px; margin-bottom: 4px; }
+.detailvalue { color: #e6edf5; font-size: 14px; font-weight: bold; white-space: nowrap; }
+.detailhint { color: #8d9bab; font-size: 10px; margin-top: 3px; }
+.extras { padding-top: 8px; margin-top: 8px; font-size: 12px; color: #94a3b3; line-height: 1.6; }
+.containers { border-top: 1px solid #2b3847; margin-top: 9px; padding-top: 8px; }
+.containershead { font-size: 10px; font-weight: bold; color: #95a5b5; letter-spacing: 0.7px; margin-bottom: 6px; }
+.containercount { float: right; color: #c9d5e0; font-weight: normal; letter-spacing: 0; }
+.containerrow { border-top: 1px solid #263341; padding: 5px 0; font-size: 11px; line-height: 1.35; }
+.containerrow:first-child { border-top: 0; }
+.containername { color: #e5edf5; font-weight: bold; display: inline-block; max-width: 56%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.containerstate { float: right; font-size: 10px; color: #91a1b1; text-transform: uppercase; }
+.containerstate.running, .containerstate.healthy { color: #73dca7; }
+.containerstate.unhealthy, .containerstate.stopped { color: #ff9299; }
+.containerstate.starting, .containerstate.restarting { color: #f0c66f; }
+.containerstats { color: #8d9bab; font-size: 10px; margin-top: 2px; }
+.containerempty { color: #8190a0; font-size: 11px; padding: 4px 0; }
+.containermore { color: #91a1b1; font-size: 10px; padding-top: 4px; }
+
+.extras strong { color: #dbe4ed; font-weight: normal; }
+.empty { padding: 24px; color: #a9b5c2; background: #19222d; border: 1px solid #2b3847; border-radius: 8px; }
+#foot { color: #738293; font-size: 11px; text-align: center; padding: 7px 0 2px 0; }
+.clear { clear: both; }
+@media screen and (max-width: 760px) { body { padding: 10px; } .card { width: 100%; margin-right: 0; } #brand { font-size: 21px; } }
+</style>
+<script type="text/javascript">
+var REFRESH_MS = 15000;
+var requestInProgress = false;
+
+function byId(id) { return document.getElementById(id); }
+function escapeHtml(value) {
+    return String(value === null || value === undefined ? "" : value)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function numberText(value) {
+    if (value === null || value === undefined || isNaN(Number(value))) return "—";
+    return Number(value).toFixed(1) + "%";
+}
+function numberPlain(value, digits) {
+    if (value === null || value === undefined || isNaN(Number(value))) return "—";
+    return Number(value).toFixed(digits === undefined ? 2 : digits);
+}
+function barClass(value) {
+    if (value >= 90) return "bad";
+    if (value >= 75) return "warn";
+    return "";
+}
+function metricHtml(label, value) {
+    var valid = value !== null && value !== undefined && !isNaN(Number(value));
+    var pct = valid ? Math.max(0, Math.min(100, Number(value))) : 0;
+    var fillClass = valid ? barClass(pct) : "";
+    return '<div class="metric"><div class="metricline">' + label + '<span class="metricvalue">' + numberText(value) + '</span><div class="clear"></div></div>' +
+        '<div class="meter"><div class="fill ' + fillClass + '" style="width:' + pct + '%"></div></div></div>';
+}
+function formatUptime(seconds) {
+    if (seconds === null || seconds === undefined || isNaN(Number(seconds))) return "—";
+    var total = Math.floor(Number(seconds));
+    var days = Math.floor(total / 86400);
+    var hours = Math.floor((total % 86400) / 3600);
+    var minutes = Math.floor((total % 3600) / 60);
+    if (days > 0) return days + "d " + hours + "h";
+    if (hours > 0) return hours + "h " + minutes + "m";
+    return minutes + "m";
+}
+function formatAge(iso) {
+    if (!iso) return "";
+    var stamp = Date.parse(iso);
+    if (isNaN(stamp)) return "";
+    var mins = Math.max(0, Math.floor((new Date().getTime() - stamp) / 60000));
+    if (mins < 1) return "updated just now";
+    if (mins === 1) return "updated 1 min ago";
+    return "updated " + mins + " mins ago";
+}
+function formatRate(bytes) {
+    if (bytes === null || bytes === undefined || isNaN(Number(bytes))) return "—";
+    var value = Number(bytes);
+    if (value >= 1048576) return (value / 1048576).toFixed(1) + " MB/s";
+    if (value >= 1024) return (value / 1024).toFixed(1) + " KB/s";
+    return value.toFixed(0) + " B/s";
+}
+function statusText(status) {
+    if (status === "online") return "ONLINE";
+    if (status === "offline") return "OFFLINE";
+    return String(status || "unknown").toUpperCase();
+}
+function loadText(s) {
+    if (s.load1 === null && s.load5 === null && s.load15 === null) return "—";
+    return numberPlain(s.load1) + " / " + numberPlain(s.load5) + " / " + numberPlain(s.load15);
+}
+function networkText(s) {
+    if (s.net_total !== null && s.net_total !== undefined) return formatRate(s.net_total);
+    var sent = s.net_sent;
+    var received = s.net_received;
+    if (sent === null && received === null) return "—";
+    return formatRate(sent) + " / " + formatRate(received);
+}
+function networkHint(s) {
+    if (s.net_total !== null && s.net_total !== undefined) return "total bandwidth";
+    return "out / in";
+}
+function formatBytes(bytes) {
+    if (bytes === null || bytes === undefined || isNaN(Number(bytes))) return "—";
+    var value = Number(bytes);
+    if (value >= 1073741824) return (value / 1073741824).toFixed(1) + " GB";
+    if (value >= 1048576) return (value / 1048576).toFixed(0) + " MB";
+    if (value >= 1024) return (value / 1024).toFixed(0) + " KB";
+    return value.toFixed(0) + " B";
+}
+function containerStatusText(c) {
+    if (c.state === "unhealthy") return "UNHEALTHY";
+    if (c.state === "starting") return "STARTING";
+    if (c.state === "restarting") return "RESTARTING";
+    if (c.state === "stopped") return "STOPPED";
+    if (c.state === "running" && c.health === "healthy") return "HEALTHY";
+    if (c.state === "running") return "RUNNING";
+    return String(c.status || "UNKNOWN").toUpperCase();
+}
+function containersHtml(s) {
+    var list = s.containers || [];
+    var running = 0;
+    var unhealthy = 0;
+    var stopped = 0;
+    var i;
+    for (i = 0; i < list.length; i++) {
+        if (list[i].state === "running" || list[i].state === "starting") running++;
+        if (list[i].state === "unhealthy") unhealthy++;
+        if (list[i].state === "stopped") stopped++;
+    }
+    var countText = list.length + " total · " + running + " running";
+    if (unhealthy) countText += " · " + unhealthy + " unhealthy";
+    if (!list.length) {
+        var emptyText = s.containers_available ? "No containers reported" : "Container data unavailable from Beszel";
+        return '<div class="containers"><div class="containershead">CONTAINERS <span class="containercount">0</span></div><div class="containerempty">' + escapeHtml(emptyText) + '</div></div>';
+    }
+    var html = '<div class="containers"><div class="containershead">CONTAINERS <span class="containercount">' + escapeHtml(countText) + '</span></div>';
+    var shown = Math.min(list.length, 6);
+    for (i = 0; i < shown; i++) {
+        var c = list[i];
+        var metrics = 'CPU ' + numberPlain(c.cpu, 1) + '%' + ' &nbsp;·&nbsp; RAM ' + formatBytes(c.memory_bytes);
+        var net = c.net_bytes !== null && c.net_bytes !== undefined ? ' &nbsp;·&nbsp; NET ' + formatRate(c.net_bytes) : '';
+        html += '<div class="containerrow">' +
+            '<span class="containername" title="' + escapeHtml(c.image || c.name) + '">' + escapeHtml(c.name) + '</span>' +
+            '<span class="containerstate ' + escapeHtml(c.state) + '">' + escapeHtml(containerStatusText(c)) + '</span><div class="clear"></div>' +
+            '<div class="containerstats">' + metrics + net + (c.status ? ' &nbsp;·&nbsp; ' + escapeHtml(c.status) : '') + '</div></div>';
+    }
+    if (list.length > shown) html += '<div class="containermore">+' + (list.length - shown) + ' more containers</div>';
+    html += '</div>';
+    return html;
+}
+
+function cardHtml(s) {
+    var state = s.status || "unknown";
+    var temp = s.temperature !== null && s.temperature !== undefined ? numberPlain(s.temperature, 0) + "°C" : "—";
+    var failed = s.failed_services !== null && s.failed_services !== undefined ? " &nbsp;·&nbsp; Failed services <strong>" + escapeHtml(s.failed_services) + "</strong>" : "";
+    return '<div class="card">' +
+        '<div class="cardhead"><span class="status ' + escapeHtml(state) + '">' + escapeHtml(statusText(state)) + '</span>' +
+        '<div class="hostname">' + escapeHtml(s.name) + '</div>' +
+        '<div class="hostmeta">' + escapeHtml(s.host || "") + (s.updated ? " &nbsp;·&nbsp; " + escapeHtml(formatAge(s.updated)) : "") + '</div><div class="clear"></div></div>' +
+        metricHtml("CPU", s.cpu) + metricHtml("MEMORY", s.memory) + metricHtml("DISK", s.disk) +
+        '<div class="detailgrid">' +
+        '<div class="detail"><div class="detaillabel">LOAD 1 / 5 / 15</div><div class="detailvalue">' + escapeHtml(loadText(s)) + '</div><div class="detailhint">average</div></div>' +
+        '<div class="detail"><div class="detaillabel">NETWORK</div><div class="detailvalue">' + escapeHtml(networkText(s)) + '</div><div class="detailhint">' + escapeHtml(networkHint(s)) + '</div></div>' +
+        '<div class="detail"><div class="detaillabel">TEMP</div><div class="detailvalue">' + escapeHtml(temp) + '</div><div class="detailhint">highest sensor</div></div>' +
+        '</div>' +
+        '<div class="extras">Uptime <strong>' + escapeHtml(formatUptime(s.uptime)) + '</strong>' + failed + '</div>' +
+        containersHtml(s) +
+        '</div>';
+}
+function render(data) {
+    var systems = data.systems || [];
+    var online = 0;
+    var offline = 0;
+    var i;
+    var html = "";
+    for (i = 0; i < systems.length; i++) {
+        if (systems[i].status === "online") online++;
+        if (systems[i].status === "offline") offline++;
+        html += cardHtml(systems[i]);
+    }
+    byId("cards").innerHTML = html || '<div class="empty">No systems are visible to this Beszel account. Check that the read-only user has been shared with your systems.</div>';
+    byId("summary").innerHTML = '<span class="pill">' + systems.length + ' SYSTEMS</span><span class="pill online">' + online + ' ONLINE</span><span class="pill offline">' + offline + ' OFFLINE</span>';
+    byId("updated").innerHTML = "Updated " + (new Date()).toLocaleTimeString();
+    byId("message").style.display = "none";
+}
+function showError(message) {
+    byId("message").innerHTML = escapeHtml(message);
+    byId("message").style.display = "block";
+    byId("updated").innerHTML = "Waiting for data";
+}
+function refreshData() {
+    if (requestInProgress) return;
+    requestInProgress = true;
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/api/systems", true);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState === 4) {
+            requestInProgress = false;
+            if (xhr.status === 200) {
+                try { render(JSON.parse(xhr.responseText)); }
+                catch (e) { showError("Could not read the dashboard response."); }
+            } else {
+                var message = "Could not load Beszel data (HTTP " + xhr.status + ").";
+                try { var error = JSON.parse(xhr.responseText); if (error.error) message = error.error; } catch (e2) {}
+                showError(message);
+            }
+        }
+    };
+    xhr.onerror = function() { requestInProgress = false; showError("Network error while loading dashboard data."); };
+    xhr.send(null);
+}
+window.onload = function() {
+    refreshData();
+    window.setInterval(refreshData, REFRESH_MS);
+};
+</script>
+</head>
+<body>
+<div id="top">
+    <div id="updated">Connecting…</div>
+    <div id="brand">SERVER WALLBOARD</div>
+    <div id="sub">LIVE MONITORING &nbsp; / &nbsp; BESZEL</div>
+    <div class="clear"></div>
+    <div id="summary"><span class="pill">LOADING SYSTEMS…</span></div>
+</div>
+<div id="message"></div>
+<div id="cards"><div class="empty">Connecting to Beszel…</div></div>
+<div id="foot">Auto-refresh every 15 seconds &nbsp; · &nbsp; Beszel Wallboard</div>
+</body>
+</html>
