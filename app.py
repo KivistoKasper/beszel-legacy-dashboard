@@ -54,7 +54,7 @@ def _url(path):
 
 def _read_json(url, method="GET", body=None, token=None):
     data = None
-    headers = {"Accept": "application/json", "User-Agent": "Beszel-Wallboard/1.1"}
+    headers = {"Accept": "application/json", "User-Agent": "Beszel-Wallboard/1.3"}
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -223,6 +223,61 @@ def _normalise_container(record):
     }
 
 
+def _container_updated_key(value):
+    """Convert a PocketBase updated timestamp to a sortable UTC epoch."""
+    if isinstance(value, (int, float)):
+        number = float(value)
+        # PocketBase timestamps are normally ISO strings; tolerate Unix ms too.
+        return number / 1000.0 if number > 100000000000 else number
+    if not value:
+        return 0.0
+    try:
+        text = str(value).strip().replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
+def _deduplicate_containers(rows):
+    """Keep the newest Beszel record for each container name.
+
+    Beszel identifies container records by container ID. When Compose recreates
+    a service, old-ID records can coexist briefly with the new ID. The Hub
+    prunes records that have not been updated for 10 minutes; meanwhile, this
+    wallboard shows just the most recently updated record per display name.
+    """
+    state_priority = {
+        "running": 5,
+        "starting": 4,
+        "restarting": 3,
+        "unhealthy": 2,
+        "stopped": 1,
+        "unknown": 0,
+    }
+    newest_by_name = {}
+    for row in rows:
+        # Docker names are unique on a host. Strip a leading slash just in case
+        # a source/API version returns Docker's raw /name representation.
+        name_key = str(row.get("name") or "").strip().lstrip("/").casefold()
+        if not name_key:
+            name_key = str(row.get("id") or "unknown").casefold()
+        current = newest_by_name.get(name_key)
+        candidate_key = (
+            _container_updated_key(row.get("updated")),
+            state_priority.get(row.get("state"), 0),
+        )
+        current_key = (
+            _container_updated_key(current.get("updated")),
+            state_priority.get(current.get("state"), 0),
+        ) if current else None
+        if current is None or candidate_key > current_key:
+            newest_by_name[name_key] = row
+    return list(newest_by_name.values())
+
+
 def _get_containers(system_id):
     """Fetch current container rows for one system. Returns (rows, available)."""
     if not isinstance(system_id, str) or not re.match(r"^[A-Za-z0-9_-]+$", system_id):
@@ -244,6 +299,7 @@ def _get_containers(system_id):
         raise
     items = payload.get("items", []) if isinstance(payload, dict) else []
     rows = [_normalise_container(item) for item in items if isinstance(item, dict)]
+    rows = _deduplicate_containers(rows)
     rows.sort(key=lambda item: (item["state"] not in ("unhealthy", "stopped"), item["name"].lower()))
     return rows, True
 
@@ -328,7 +384,7 @@ def get_systems():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BeszelWallboard/1.2"
+    server_version = "BeszelWallboard/1.3"
 
     def _send(self, status, content_type, body):
         if isinstance(body, str):
