@@ -4,6 +4,11 @@ services:
     container_name: beszel-wallboard
     restart: unless-stopped
     environment:
+      # Set these in Portainer > Stack > Environment variables.
+      BESZEL_URL: "${BESZEL_URL:-http://host.docker.internal:8090}"
+      BESZEL_EMAIL: "${BESZEL_EMAIL:?Set BESZEL_EMAIL in Portainer Stack environment variables}"
+      BESZEL_PASSWORD: "${BESZEL_PASSWORD:?Set BESZEL_PASSWORD in Portainer Stack environment variables}"
+      BESZEL_TIMEOUT: "${BESZEL_TIMEOUT:-8}"
       WALLBOARD_HOST: 0.0.0.0
       WALLBOARD_PORT: 8091
     ports:
@@ -15,9 +20,4 @@ services:
       - /tmp
     security_opt:
       - no-new-privileges:true
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/api/health', timeout=2).read()"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 10s
+
